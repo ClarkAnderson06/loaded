@@ -1,0 +1,14 @@
+{
+  "name": "macro-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node serve.js",
+    "test": "node --test tests/"
+  },
+  "devDependencies": {
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "zxing-wasm": "^3.1.9"
+  }
+}
