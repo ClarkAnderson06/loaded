@@ -1,12 +1,21 @@
 // Online food lookups. Only the search words or barcode are ever sent.
 import { sameBarcode } from './logic.js';
 
-const get = async (url) => {
+const once = async (url) => {
   const r = await fetch(url, { signal: AbortSignal.timeout(12000), referrerPolicy: 'no-referrer', credentials: 'omit' });
   if (r.status === 404) return null;
   if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
   return r.json();
 };
+// USDA randomly answers valid searches with an error, so try again before giving up.
+export async function get(url, tries = 3, pause = 400) {
+  for (let i = 1; ; i++) {
+    try { return await once(url); } catch (e) {
+      if (i >= tries || e.status === 403 || e.status === 429 || e.name === 'TimeoutError') throw e;
+      await new Promise((r) => setTimeout(r, pause * i));
+    }
+  }
+}
 const r1 = (x) => Math.round(x * 10) / 10;
 const text = (v) => (Array.isArray(v) ? v.map(text).join(', ') : v && typeof v === 'object' ? String(v.en || Object.values(v)[0] || '') : String(v ?? '').replace(/^[a-z]{2}:(.*)$/, (_, x) => x.replace(/-/g, ' ')));
 

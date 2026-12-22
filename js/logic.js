@@ -124,6 +124,20 @@ export function nextTarget({ maintenance, rate, current, floor }) {
 // ---------- portions, recipes ----------
 export const scale = (m, k) => ({ kcal: m.kcal * k, p: m.p * k, c: m.c * k, f: m.f * k });
 
+export const GRAMS_PER_OZ = 28.349523;
+/** Convert an amount in servings, grams or ounces to a number of servings. */
+export const toServings = (qty, unit, grams) =>
+  (unit === 'g' ? qty / grams : unit === 'oz' ? (qty * GRAMS_PER_OZ) / grams : qty);
+export const fromServings = (k, unit, grams) =>
+  (unit === 'g' ? k * grams : unit === 'oz' ? (k * grams) / GRAMS_PER_OZ : k);
+
+/** "Rib-Eye" and "rib eye" both find "ribeye". */
+export function textMatches(query, text) {
+  const clean = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim();
+  const q = clean(query), t = clean(text), tight = t.replace(/ /g, '');
+  return !!q && (q.split(' ').every((w) => t.includes(w)) || tight.includes(q.replace(/ /g, '')));
+}
+
 export function recipePerServing(items, servings) {
   return scale(sumEntries(items), 1 / Math.max(0.25, servings));
 }
@@ -155,7 +169,14 @@ export function suggest(foods, left, limit = 3) {
 }
 
 // ---------- barcodes ----------
-export const sameBarcode = (a, b) => !!a && !!b && a.replace(/^0+/, '') === b.replace(/^0+/, '');
+// Codes starting with 2 are printed by the store (meat, deli, bakery). They hold an
+// item number plus the price, so only the item number identifies the food.
+export const isStoreCode = (code) => /^(2\d{11}|02\d{11}|2\d{12})$/.test(code || '');
+const barcodeKey = (code) => {
+  if (!isStoreCode(code)) return code.replace(/^0+/, '');
+  return code.length === 12 ? `store:${code.slice(1, 6)}` : code[0] === '0' ? `store:${code.slice(2, 7)}` : `store13:${code.slice(0, 7)}`;
+};
+export const sameBarcode = (a, b) => !!a && !!b && barcodeKey(a) === barcodeKey(b);
 
 export function validBarcode(code) {
   if (!/^(\d{8}|\d{12,14})$/.test(code)) return false;

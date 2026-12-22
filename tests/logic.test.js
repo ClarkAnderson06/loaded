@@ -94,6 +94,25 @@ test('barcodes: check digit and leading zeros', () => {
   assert.ok(!L.sameBarcode('', ''));
 });
 
+test('store-printed labels match on item number, not price', () => {
+  assert.ok(L.isStoreCode('201234018995') && L.isStoreCode('0201234018995'));
+  assert.ok(!L.isStoreCode('894700010137') && !L.isStoreCode('0894700010137') && !L.isStoreCode('20123451'));
+  assert.ok(L.sameBarcode('201234018995', '201234022503'));
+  assert.ok(L.sameBarcode('0201234018995', '201234022503'));
+  assert.ok(!L.sameBarcode('201234018995', '209999018995'));
+});
+
+test('ounces, grams and servings convert both ways', () => {
+  near(L.toServings(8, 'oz', 227), 1, 0.002);
+  near(L.toServings(113.5, 'g', 227), 0.5, 0.001);
+  for (const u of ['serving', 'g', 'oz']) near(L.fromServings(L.toServings(3, u, 170), u, 170), 3, 1e-9);
+});
+
+test('ribeye is found however it is typed', () => {
+  for (const q of ['ribeye steak', 'rib eye', 'Rib-Eye', 'steak rib-eye', 'ribeye']) assert.ok(L.textMatches(q, 'Steak, ribeye, cooked') , q);
+  assert.ok(!L.textMatches('salmon', 'Steak, ribeye, cooked') && !L.textMatches(' ', 'x'));
+});
+
 test('estimate range surrounds the estimate', () => {
   const e = L.estimateMeal([{ kcal: 500, p: 40, c: 10, f: 30, unsure: 0.25 }, { kcal: 300, p: 6, c: 60, f: 2, unsure: 0.2 }]);
   assert.equal(e.kcal, 800);

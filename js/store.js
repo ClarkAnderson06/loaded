@@ -37,6 +37,7 @@ export const settled = () => queue;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const n = (v) => (Number.isFinite(+v) && +v >= 0 ? +v : 0);
+const unit = (u) => (['g', 'oz'].includes(u) ? u : 'serving');
 const str = (v, max = 200) => (v == null ? '' : String(v).slice(0, max));
 
 /** Check a backup file and rebuild it field by field. Throws if it isn't one of ours. */
@@ -57,13 +58,13 @@ export function parseBackup(text) {
     targetLog: list(s.targetLog).filter((x) => DATE.test(x.date)).map((x) => ({ date: x.date, kcal: n(x.kcal) })),
     entries: list(s.entries).filter((x) => DATE.test(x.date)).map((x) => ({
       id: str(x.id, 60), date: x.date, name: str(x.name), detail: str(x.detail), ...macros(x),
-      qty: n(x.qty) || 1, unit: x.unit === 'g' ? 'g' : 'serving', foodId: str(x.foodId, 60) || null, t: n(x.t),
+      qty: n(x.qty) || 1, unit: unit(x.unit), foodId: str(x.foodId, 60) || null, t: n(x.t),
     })),
     foods: list(s.foods).map((x) => ({
       id: str(x.id, 60), kind: ['spot', 'recipe'].includes(x.kind) ? x.kind : 'food', name: str(x.name), place: str(x.place),
       brand: str(x.brand), serving: str(x.serving), grams: n(x.grams) || null, ...macros(x), low: n(x.low), high: n(x.high),
       barcode: str(x.barcode, 20), src: str(x.src, 60), source: str(x.source, 60), fav: !!x.fav, uses: n(x.uses), lastUsed: n(x.lastUsed),
-      lastQty: n(x.lastQty) || 1, lastUnit: x.lastUnit === 'g' ? 'g' : 'serving',
+      lastQty: n(x.lastQty) || 1, lastUnit: unit(x.lastUnit), storeCode: str(x.storeCode, 20),
       parts: list(x.parts).map((q) => ({ name: str(q.name), size: str(q.size, 4) })),
       servings: n(x.servings) || 1,
       items: list(x.items).map((q) => ({ name: str(q.name), detail: str(q.detail), ...macros(q) })),

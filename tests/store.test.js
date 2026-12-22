@@ -8,7 +8,7 @@ const full = {
   target: { kcal: 2875, p: 130, c: 385, f: 90 }, lastCheckin: '2026-12-21', targetLog: [{ date: '2026-12-21', kcal: 2875 }],
   entries: [{ id: 'e', date: '2026-12-21', name: 'Lamb over rice', detail: '1 order', kcal: 1010, p: 49, c: 76, f: 57, qty: 1, unit: 'serving', foodId: 'a', t: 5 }],
   foods: [{ id: 'a', kind: 'spot', name: 'Lamb over rice', place: 'Halal cart', brand: '', serving: '1 order', grams: null, kcal: 1010, p: 49, c: 76, f: 57, low: 790, high: 1230,
-    barcode: '', src: '', source: 'Your estimate', fav: true, uses: 2, lastUsed: 9, lastQty: 1, lastUnit: 'serving', parts: [{ name: 'Rice', size: 'm' }], servings: 1, items: [] }],
+    barcode: '', src: '', source: 'Your estimate', fav: true, uses: 2, lastUsed: 9, lastQty: 1, lastUnit: 'oz', storeCode: '201234018995', parts: [{ name: 'Rice', size: 'm' }], servings: 1, items: [] }],
   weights: [{ date: '2026-12-21', lb: 150 }], dayFlags: { '2026-12-20': false }, usdaKey: 'secret', lastBackup: '2026-12-21',
 };
 

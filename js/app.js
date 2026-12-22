@@ -3,6 +3,7 @@ import { BUILTIN, PARTS, SIZES } from './foods.js';
 import * as Store from './store.js';
 import { searchOnline, lookupBarcode } from './sources.js';
 import { startScan } from './scanner.js';
+import { face, stage, countTo, celebrate } from './fun.js';
 
 // ---------- templating: every value is escaped unless it came from html`` ----------
 class Raw { constructor(s) { this.s = s; } }
@@ -24,10 +25,14 @@ const I = {
   scan: icon('<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M12 9v6M16 9v6"/>'),
   spot: icon('<path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>'),
   pot: icon('<path d="M5 10h14v6a3 3 0 01-3 3H8a3 3 0 01-3-3zM2 11h3M19 11h3M9 6V4M15 6V4"/>'),
+  log: icon('<path d="M2 12h20M6 7v10M9 5v14M15 5v14M18 7v10"/>'),
+  food: icon('<path d="M7 3v7a2 2 0 004 0V3M9 12v9M17 3c-2 1-3 4-3 7h3zM17 10v11"/>'),
+  scale: icon('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10a5 5 0 018 0zM12 10l1.5-2"/>'),
   bolt: icon('<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'),
 };
 
 // ---------- state ----------
+const fresh = new Set(); // entries whose plates haven't been seen sliding on yet
 let S, tab = 'today', view = L.dayKey(), todayWas = view;
 const persist = () => Store.save(S).catch(() => toast('Could not save. Your iPhone may be out of storage.'));
 const commit = () => { persist(); render(); };
@@ -52,8 +57,8 @@ function toast(msg, undo) {
 }
 
 // ---------- logging ----------
-const label = (food, qty, unit) => (unit === 'g' ? `${n1(qty)} g` : qty === 1 ? food.serving : `${n2(qty)} × ${food.serving}`);
-const portion = (food, qty, unit) => L.scale(food, unit === 'g' ? qty / food.grams : qty);
+const label = (food, qty, unit) => (unit !== 'serving' ? `${n1(qty)} ${unit}` : qty === 1 ? food.serving : `${n2(qty)} × ${food.serving}`);
+const portion = (food, qty, unit) => L.scale(food, L.toServings(qty, unit, food.grams));
 
 function keep(food) {
   // Store a copy of any food the first time it is used, so it shows up in recents.
@@ -64,11 +69,14 @@ function keep(food) {
   }
   return f;
 }
+let linkCode = ''; // store label scanned just now, waiting for a food to belong to
 function logFood(food, qty = food.lastQty || 1, unit = food.lastUnit || 'serving') {
   const f = keep(food), before = [f.uses, f.lastUsed, f.lastQty, f.lastUnit];
+  if (linkCode) f.storeCode = linkCode;
+  linkCode = '';
   f.uses++; f.lastUsed = Date.now(); f.lastQty = qty; f.lastUnit = unit;
   const e = { id: uid(), date: view, name: f.name, detail: label(f, qty, unit) + (f.place ? ` at ${f.place}` : ''), ...portion(f, qty, unit), qty, unit, foodId: f.id, t: Date.now() };
-  S.entries.push(e);
+  S.entries.push(e); fresh.add(e.id);
   commit();
   toast(`Added ${f.name}`, () => {
     S.entries = S.entries.filter((x) => x !== e);
@@ -108,16 +116,16 @@ function barbell(entries, target) {
   const total = L.sumEntries(entries).kcal, full = Math.max(total, target), W = 340, x0 = 22, len = W - x0 - 4;
   let x = x0;
   const plates = entries.filter((e) => e.kcal > 0).map((e) => {
-    const [c, h] = tier(e.kcal), w = (e.kcal / full) * len, r = new Raw(`<rect class="k-${c}" x="${x.toFixed(1)}" y="${(48 - 44 * h).toFixed(1)}" width="${Math.max(2, w - 1.5).toFixed(1)}" height="${(88 * h).toFixed(1)}" rx="3"/>`);
+    const [c, h] = tier(e.kcal), w = (e.kcal / full) * len, r = new Raw(`<g class="${fresh.has(e.id) ? 'slide' : ''}"><rect class="k-${c}" x="${x.toFixed(1)}" y="${(48 - 44 * h).toFixed(1)}" width="${Math.max(2, w - 1.5).toFixed(1)}" height="${(88 * h).toFixed(1)}" rx="4"/>${w > 9 ? `<rect x="${(x + 2.5).toFixed(1)}" y="${(52 - 44 * h).toFixed(1)}" width="2.5" height="${(88 * h - 8).toFixed(1)}" rx="1.25" fill="#fff" opacity=".4"/>` : ''}</g>`);
     x += w;
     return r;
   });
   const mark = x0 + (target / full) * len;
   return html`<svg class="bar" viewBox="0 0 ${W} 96" role="img" aria-label="${n0(total)} of ${n0(target)} calories loaded">
-    <rect x="0" y="43" width="${W}" height="10" rx="2" fill="var(--steel)"/><rect x="12" y="32" width="8" height="32" rx="2" fill="var(--soft)"/>
-    ${plates}${total > target && html`<path d="M${mark} 0v96" stroke="var(--ink)" stroke-width="2" stroke-dasharray="4 3"/>`}</svg>`;
+    <rect x="0" y="43" width="${W}" height="10" rx="2" fill="#d3dadb"/><rect x="12" y="30" width="8" height="36" rx="2" fill="#f4f7f6"/>
+    ${plates}${total > target && html`<path d="M${mark} 0v96" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/>`}</svg>`;
 }
-const mark = (k) => { const [c, h] = tier(k); return html`<i class="plate k-${c}" style="height:${Math.round(h * 38)}px"></i>`; };
+const mark = (k, name, kind) => html`<i class="plate p-${tier(k)[0]}" aria-hidden="true"><span>${face(name, kind)}</span></i>`;
 
 function todayView() {
   const entries = dayEntries(view), t = L.sumEntries(entries), g = S.target, today = L.dayKey(), isToday = view === today;
@@ -127,25 +135,22 @@ function todayView() {
   const ideas = isToday ? L.suggest(S.foods.filter((f) => !had.has(f.id)).map((f) => ({ ...f, ...portion(f, f.lastQty, f.lastUnit) })), left) : [];
   const flag = L.dayCounts(t.kcal, g.kcal, S.dayFlags[view]);
   const stale = S.entries.length > 40 && (!S.lastBackup || L.dayNum(today) - L.dayNum(S.lastBackup) > 30);
-  return html`
+  const st = stage(t.kcal, g.kcal);
+  const macro = (name, k, c) => html`<div><span class="soft">${name}</span><br><b>${n0(t[k])}</b> / ${g[k]} g<div class="meter"><i class="k-${c}" style="width:${Math.min(100, (t[k] / Math.max(1, g[k])) * 100)}%"></i></div></div>`;
+  return html`<section class="hero">
   <header class="top"><button class="icon" data-a="day" data-v="-1" aria-label="Previous day">${I.back}</button><h1>${niceDate(view)}</h1>
     ${isToday ? html`<button class="icon" data-a="settings" aria-label="Settings">${I.gear}</button>` : html`<button class="icon" data-a="day" data-v="1" aria-label="Next day">${I.next}</button>`}</header>
-  <section class="hero">
-    <div class="num big">${n0(Math.abs(left.kcal))}</div>
+    <div class="row between"><div class="num big" id="left">${n0(Math.abs(left.kcal))}</div>${st.done && html`<div class="lights" role="img" aria-label="Three white lights"><i></i><i></i><i></i></div>`}</div>
     <div class="cap">${over ? 'calories past your target' : isToday ? 'calories left to eat' : 'calories short of target'}</div>
-    ${barbell(entries, g.kcal)}
-    <div class="row between soft"><span>${n0(t.kcal)} eaten</span><span>Target ${n0(g.kcal)}</span></div>
-    <div class="macros">
-      <div><span class="soft">Protein</span><br><b>${n0(t.p)}</b> / ${g.p} g<div class="meter"><i style="width:${Math.min(100, (t.p / g.p) * 100)}%"></i></div></div>
-      <div class="sm"><span class="soft">Carbs</span><br><b>${n0(t.c)}</b> / ${g.c} g</div>
-      <div class="sm"><span class="soft">Fat</span><br><b>${n0(t.f)}</b> / ${g.f} g</div>
-    </div>
+    <div class="platform">${barbell(entries, g.kcal)}</div>
+    <div class="row between"><b>${isToday || st.done ? st.say : ''}</b><span>${n0(t.kcal)} / ${n0(g.kcal)}</span></div>
   </section>
+  <div class="macros">${macro('Protein', 'p', 'red')}${macro('Carbs', 'c', 'yellow')}${macro('Fat', 'f', 'blue')}</div>
   <div class="stack">
     ${isToday && checkin().due && html`<div class="note"><b>Your weekly check-in is ready</b><button class="btn" data-a="tab" data-v="weight">See it</button></div>`}
     ${ideas.length > 0 && html`<section class="stack" style="gap:.5rem"><h2>Fits what’s left</h2><ul class="list">${ideas.map((f) => foodRow(S.foods.find((x) => x.id === f.id)))}</ul></section>`}
-    ${entries.length ? html`<section class="stack" style="gap:.5rem"><h2>Eaten</h2><ul class="list">${entries.map((e) => html`<li><button class="item" data-a="entry" data-id="${e.id}">${mark(e.kcal)}<span class="t"><span>${e.name}</span><span class="soft">${e.detail}</span></span><span style="text-align:right"><span class="num">${n0(e.kcal)}</span><br><span class="soft">${n0(e.p)} g protein</span></span></button></li>`)}</ul></section>`
-      : html`<div class="empty"><p>Nothing logged ${isToday ? 'yet' : 'this day'}.</p>${dayEntries(prev).length > 0 && html`<button class="btn alt" data-a="copy">Copy ${isToday ? 'yesterday' : 'the day before'}</button>`}</div>`}
+    ${entries.length ? html`<section class="stack" style="gap:.5rem"><h2>Eaten</h2><ul class="list">${entries.map((e) => html`<li><button class="item" data-a="entry" data-id="${e.id}">${mark(e.kcal, e.name, S.foods.find((f) => f.id === e.foodId)?.kind)}<span class="t"><span>${e.name}</span><span class="soft">${e.detail}</span></span><span style="text-align:right"><span class="num">${n0(e.kcal)}</span><br><span class="soft">${n0(e.p)} g protein</span></span></button></li>`)}</ul></section>`
+      : html`<div class="empty"><p class="huge" aria-hidden="true">🍽️</p><p>Nothing logged ${isToday ? 'yet' : 'this day'}.</p>${dayEntries(prev).length > 0 && html`<button class="btn alt" data-a="copy">Copy ${isToday ? 'yesterday' : 'the day before'}</button>`}</div>`}
     ${!isToday && entries.length > 0 && html`<label class="switch"><input type="checkbox" data-c="flag" ${flag ? new Raw('checked') : ''}><span>I logged everything this day<br><span class="soft">Unchecked days are left out of your calorie adjustments.</span></span></label>`}
     ${isToday && stale && html`<div class="note"><p>Your food log only exists on this phone. Save a backup in case you lose it.</p><button class="btn alt" data-a="backup">Save a backup</button></div>`}
   </div>`;
@@ -153,7 +158,7 @@ function todayView() {
 
 function foodRow(f, { add = 'add', open = 'food' } = {}) {
   const m = f.uses ? portion(f, f.lastQty, f.lastUnit) : f, sub = [f.place || f.brand, f.uses ? label(f, f.lastQty, f.lastUnit) : f.serving].filter(Boolean).join(', ');
-  return html`<li><button class="item" data-a="${open}" data-id="${f.id}">${mark(m.kcal)}<span class="t"><span>${f.name}</span><span class="soft">${sub}</span></span><span style="text-align:right"><span class="num">${n0(m.kcal)}</span><br><span class="soft">${n0(m.p)} g protein</span></span></button>
+  return html`<li><button class="item" data-a="${open}" data-id="${f.id}">${mark(m.kcal, f.name, f.kind)}<span class="t"><span>${f.name}</span><span class="soft">${sub}</span></span><span style="text-align:right"><span class="num">${n0(m.kcal)}</span><br><span class="soft">${n0(m.p)} g protein</span></span></button>
   ${add && html`<button class="one" data-a="${add}" data-id="${f.id}" aria-label="Add ${f.name}">${I.plus}</button>`}</li>`;
 }
 
@@ -161,7 +166,7 @@ function foodsView() {
   const by = (k) => S.foods.filter((f) => f.kind === k).sort((a, b) => (b.fav - a.fav) || (b.lastUsed - a.lastUsed));
   const section = (title, list, act, cta, blurb) => html`<section class="stack" style="gap:.5rem"><div class="row between"><h2>${title}</h2><button class="btn alt" style="width:auto" data-a="${act}">${cta}</button></div>
     ${list.length ? html`<ul class="list">${list.map((f) => foodRow(f))}</ul>` : html`<p class="soft">${blurb}</p>`}</section>`;
-  return html`<header class="top"><h1 style="padding:.5rem">Foods</h1></header><div class="stack" style="gap:1.75rem">
+  return html`<header class="top page"><h1>Foods</h1></header><div class="stack" style="gap:1.75rem">
     ${section('My Spots', by('spot'), 'spot', 'New spot meal', 'For places that don’t post nutrition. Build an estimate once, then log it in one tap.')}
     ${section('Recipes', by('recipe'), 'recipe', 'New recipe', 'Add ingredients once and log a serving whenever you cook it.')}
     ${section('Everything else', by('food'), 'custom', 'New food', 'Foods you log show up here.')}</div>`;
@@ -179,7 +184,7 @@ function chart(points) {
   return html`<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight trend from ${n1(points[0].trend)} to ${n1(points.at(-1).trend)} pounds">
     ${ticks.map((v) => html`<path d="M${l} ${Y(v)}H${W - r}" stroke="var(--line)"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`)}
     ${points.map((p) => html`<circle cx="${X(p.date)}" cy="${Y(p.lb)}" r="2.5" fill="var(--steel)"/>`)}
-    <path d="M${points.map((p) => `${X(p.date).toFixed(1)} ${Y(p.trend).toFixed(1)}`).join('L')}" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M${points.map((p) => `${X(p.date).toFixed(1)} ${Y(p.trend).toFixed(1)}`).join('L')}" fill="none" stroke="var(--pop)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
     <text x="${l}" y="${H - 4}">${short(points[0].date)}</text>${points.length > 1 && html`<text x="${X(points.at(-1).date)}" y="${H - 4}" text-anchor="end">${short(points.at(-1).date)}</text>`}</svg>`;
 }
 const rateText = (r) => (Math.abs(r) < 0.05 ? 'Steady' : `${r > 0 ? '+' : '−'}${n2(Math.abs(r))} lb`);
@@ -200,7 +205,7 @@ function weightView() {
   const pts = L.weightTrend(S.weights), today = L.dayKey(), mine = S.weights.find((w) => w.date === today);
   const recent = S.weights.filter((w) => w.date > L.addDays(today, -L.WINDOW)), s = recent.length >= 4 ? L.weightSlope(recent) : null;
   const goal = S.profile.goalLb;
-  return html`<header class="top"><h1 style="padding:.5rem">Weight</h1></header><div class="stack">
+  return html`<header class="top page"><h1>Weight</h1></header><div class="stack">
     <form class="row" data-f="weigh" style="align-items:end"><label class="f grow">${mine ? 'Today’s weight (saved)' : 'Today’s weight'} in lb<input name="lb" inputmode="decimal" autocomplete="off" value="${mine ? n1(mine.lb) : ''}" placeholder="${n1(pts.at(-1).trend)}"></label><button class="btn" style="width:auto">${mine ? 'Update' : 'Save'}</button></form>
     <section class="note">
       <div class="stats"><div><b>${n1(pts.at(-1).trend)}</b><span class="soft">Trend weight, lb${goal ? ` (goal ${n1(goal)})` : ''}</span></div>
@@ -220,16 +225,25 @@ const profileFields = (p, setup) => html`
   ${seg('activity', 'A normal day, outside the gym', Object.entries(L.ACTIVITY).map(([k, v]) => [k, v.label]), p.activity || 'low')}
   ${seg('rate', 'Weight to gain each week', RATES, p.rate ?? 0.5)}`;
 
-const setupView = () => html`<div class="stack" style="padding-top:1rem"><h1>Set your target</h1><p>This gives you a starting number. Your weigh-ins will correct it after a week or so.</p>
+const setupView = () => html`<div class="stack" ><header class="top page"><h1>Let’s load the bar</h1><p>A few numbers set your first target. Your weigh-ins will correct it after a week or so.</p></header>
   <form class="stack" data-f="setup" novalidate>${profileFields({}, true)}<p class="err" role="alert" hidden></p><button class="btn">Get my target</button></form>
   <button class="btn alt" data-a="restore">Restore a backup</button></div>`;
 
 function render() {
   const v = $('#view'), nav = $('#tabs');
   nav.hidden = !S.profile;
+  const eaten = S.profile ? L.sumEntries(dayEntries(view)).kcal : 0;
+  document.documentElement.dataset.pop = S.profile ? stage(eaten, S.target.kcal).color : 'blue';
   if (!S.profile) return paint(v, setupView());
   paint(v, tab === 'today' ? todayView() : tab === 'foods' ? foodsView() : weightView());
-  paint(nav, html`<div>${tab === 'today' && html`<button class="btn" data-a="open-add">Add food</button>`}<div class="links">${[['today', 'Log'], ['foods', 'Foods'], ['weight', 'Weight']].map(([k, l]) => html`<button data-a="tab" data-v="${k}" ${tab === k ? new Raw('aria-current="page"') : ''}>${l}</button>`)}</div></div>`);
+  paint(nav, html`<div>${tab === 'today' && html`<button class="btn" data-a="open-add">Add food</button>`}<div class="links">${[['today', 'Log', I.log], ['foods', 'Foods', I.food], ['weight', 'Weight', I.scale]].map(([k, l, i]) => html`<button data-a="tab" data-v="${k}" ${tab === k ? new Raw('aria-current="page"') : ''}>${i}${l}</button>`)}</div></div>`);
+  document.querySelectorAll('meta[name=theme-color]').forEach((m) => { m.content = getComputedStyle(document.documentElement).getPropertyValue('--pop').trim(); });
+  if (tab === 'today' && fresh.size && !sheet.open) {
+    const added = L.sumEntries(dayEntries(view).filter((e) => fresh.has(e.id))).kcal, g = S.target.kcal;
+    fresh.clear();
+    if (added) countTo($('#left'), Math.abs(g - (eaten - added)), Math.abs(g - eaten), n0);
+    if (added && view === L.dayKey() && eaten >= g && eaten - added < g) celebrate();
+  }
 }
 
 // ---------- sheets: a stack shown in one dialog ----------
@@ -250,9 +264,10 @@ function push(s) {
 }
 function pop() {
   stack.pop()?.leave?.();
-  if (stack.length) { drawSheet(); $('#sheet-title').focus(); } else sheet.close();
+  if (stack.length) { drawSheet(); $('#sheet-title').focus(); } else { linkCode = ''; sheet.close(); }
 }
-function closeAll() { while (stack.length) stack.pop().leave?.(); sheet.close(); }
+function closeAll() { linkCode = ''; while (stack.length) stack.pop().leave?.(); sheet.close(); }
+sheet.addEventListener('close', () => { if (fresh.size) render(); });
 sheet.addEventListener('cancel', (e) => { e.preventDefault(); pop(); });
 sheet.addEventListener('click', (e) => { if (e.target === sheet) closeAll(); });
 
@@ -260,9 +275,8 @@ const showErr = (root, msg) => { const e = $('.err', root); e.textContent = msg;
 
 // ---- search and add ----
 function matches(q) {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = (f) => { const t = `${f.name} ${f.brand || ''} ${f.place || ''}`.toLowerCase(); return words.every((w) => t.includes(w)); };
-  const rank = (f) => (f.name.toLowerCase().startsWith(words[0]) ? 0 : 1);
+  const hit = (f) => L.textMatches(q, `${f.name} ${f.brand || ''} ${f.place || ''}`), first = q.trim().toLowerCase().split(/\s+/)[0];
+  const rank = (f) => (f.name.toLowerCase().startsWith(first) ? 0 : 1);
   const mine = S.foods.filter(hit).sort((a, b) => (b.uses - a.uses) || rank(a) - rank(b));
   const have = new Set(S.foods.map((f) => f.src));
   return [...mine, ...BUILTIN.filter((f) => hit(f) && !have.has(`builtin:${f.name}`)).sort((a, b) => rank(a) - rank(b))].slice(0, 40);
@@ -271,7 +285,7 @@ let found = []; // online results currently on screen
 const findFood = (id) => S.foods.find((f) => f.id === id) || BUILTIN.find((f) => f.id === id) || found.find((f) => f.id === id);
 
 function addSheet(onPick) {
-  let q = '', online = null, busy = false, token = 0;
+  let q = '', online = null, busy = false, token = 0, store = false;
   const opts = onPick ? { add: 'pick', open: 'pickfood' } : {};
   const results = () => {
     if (!q.trim()) {
@@ -288,10 +302,11 @@ function addSheet(onPick) {
   const refresh = () => { const r = $('#results', sheet); if (r) paint(r, results()); };
   push({
     title: onPick ? 'Add ingredient' : 'Add food', onPick,
-    draw: () => html`<form data-f="search" role="search"><input type="search" name="q" data-focus data-i="search" aria-label="Search foods" placeholder="Search foods" value="${q}" autocomplete="off" autocorrect="off" enterkeyhint="search"></form>
-      <div class="tiles" ${onPick ? new Raw('style="grid-template-columns:1fr 1fr"') : ''}><button class="tile" data-a="scan">${I.scan}Scan</button>${!onPick && html`<button class="tile" data-a="spot">${I.spot}My Spot</button><button class="tile" data-a="recipe">${I.pot}Recipe</button>`}<button class="tile" data-a="quick">${I.bolt}Quick add</button></div>
+    draw: () => html`${store && html`<div class="note"><p><b>That’s a store-printed label.</b> Its barcode holds the price, not the nutrition. Search for the food, like “ribeye”, and pick a match. Next time, this item’s label will bring it up.</p></div>`}<form data-f="search" role="search"><input type="search" name="q" data-focus data-i="search" aria-label="Search foods" placeholder="Search foods" value="${q}" autocomplete="off" autocorrect="off" enterkeyhint="search"></form>
+      <div class="tiles" ${onPick ? new Raw('style="grid-template-columns:1fr 1fr"') : ''}><button class="tile t-blue" data-a="scan">${I.scan}Scan</button>${!onPick && html`<button class="tile t-red" data-a="spot">${I.spot}My Spot</button><button class="tile t-green" data-a="recipe">${I.pot}Recipe</button>`}<button class="tile t-yellow" data-a="quick">${I.bolt}Quick add</button></div>
       <div id="results" class="stack">${results()}</div>`,
     search(v) { q = v; online = null; busy = false; token++; refresh(); },
+    storeLabel(code) { linkCode = onPick ? '' : code; store = true; },
     async online() {
       if (!q.trim() || busy) return;
       const mine = ++token;
@@ -319,18 +334,18 @@ function foodSheet(food, { entry, onPick } = {}) {
     draw: () => html`<p class="soft">${[food.place, food.brand, `${food.serving}${food.grams && !/\bg\b/.test(food.serving) ? ` (${Math.round(food.grams)} g)` : ''}`, food.source].filter(Boolean).join(' · ')}</p>
       <div id="live">${sumRow(m())}</div>
       ${food.high > 0 && html`<p class="soft">Estimate. One order is likely ${n0(food.low)} to ${n0(food.high)} calories.</p>`}
-      ${food.grams && seg('unit', 'Measure by', [['serving', food.serving.length > 24 ? 'Servings' : food.serving], ['g', 'Grams']], unit)}
+      ${food.grams && seg('unit', 'Measure by', [['serving', food.serving.length > 24 ? 'Servings' : food.serving], ['oz', 'Ounces'], ['g', 'Grams']], unit)}
       <div><label class="f" for="qty" style="margin-bottom:.3rem">Amount</label><div class="step"><button data-a="qty" data-v="-1" aria-label="Less">−</button><input id="qty" data-i="qty" inputmode="decimal" autocomplete="off" value="${n2(qty)}"><button data-a="qty" data-v="1" aria-label="More">+</button></div></div>
       <button class="btn" data-a="confirm">${onPick ? 'Add ingredient' : entry ? 'Save changes' : view === L.dayKey() ? 'Add to today' : `Add to ${niceDate(view)}`}</button>
       ${entry && html`<button class="btn danger" data-a="remove">Remove from log</button>`}
       ${!onPick && saved() && html`<div class="grid2"><button class="btn alt" data-a="fav" aria-pressed="${!!saved().fav}">${saved().fav ? 'Unfavorite' : 'Favorite'}</button><button class="btn alt" data-a="edit">Edit food</button></div>`}`,
     qty(v) { qty = Math.max(0, L.num(v)); update(); },
-    step(d) { const s = unit === 'g' ? 10 : 0.5; qty = Math.max(s, Math.round((qty + d * s) * 100) / 100); $('#qty').value = n2(qty); update(); },
-    unit(u) { if (u === unit) return; qty = u === 'g' ? Math.round(qty * food.grams) : Math.round((qty / food.grams) * 100) / 100 || 1; unit = u; $('#qty').value = n2(qty); update(); },
+    step(d) { const s = unit === 'g' ? 10 : unit === 'oz' ? 1 : 0.5; qty = Math.max(s, Math.round((qty + d * s) * 100) / 100); $('#qty').value = n2(qty); update(); },
+    unit(u) { if (u === unit) return; const k = L.toServings(qty, unit, food.grams), v = L.fromServings(k, u, food.grams); qty = (u === 'g' ? Math.round(v) : u === 'oz' ? Math.round(v * 10) / 10 : Math.round(v * 100) / 100) || 1; unit = u; $('#qty').value = n2(qty); update(); },
     confirm() {
       if (!qty) return toast('Enter an amount above zero');
       if (onPick) { onPick({ name: food.name, detail: label(food, qty, unit), ...m() }); return; }
-      if (entry) { Object.assign(entry, m(), { qty, unit, detail: label(food, qty, unit) + (food.place ? ` at ${food.place}` : '') }); closeAll(); commit(); } else { closeAll(); logFood(food, qty, unit); }
+      if (entry) { Object.assign(entry, m(), { qty, unit, detail: label(food, qty, unit) + (food.place ? ` at ${food.place}` : '') }); closeAll(); commit(); } else { const code = linkCode; closeAll(); linkCode = code; logFood(food, qty, unit); }
     },
     remove() { closeAll(); removeEntry(entry); },
     fav() { const f = saved(); f.fav = !f.fav; food.fav = f.fav; commit(); drawSheet(); },
@@ -340,7 +355,7 @@ function foodSheet(food, { entry, onPick } = {}) {
 function openEntry(e) {
   const f = S.foods.find((x) => x.id === e.foodId);
   // Rebuild per-serving numbers from the log itself, so later food edits don't rewrite history.
-  const grams = f?.grams || null, k = e.unit === 'g' && grams ? e.qty / grams : e.qty;
+  const grams = f?.grams || null, k = grams ? L.toServings(e.qty, e.unit, grams) : e.qty;
   if (f && k > 0) return foodSheet({ ...f, ...L.scale(e, 1 / k) }, { entry: e });
   foodSheet({ id: '', name: e.name, serving: '1 entry', ...L.scale(e, 1 / (e.qty || 1)) }, { entry: Object.assign(e, { unit: 'serving' }) });
 }
@@ -358,7 +373,8 @@ function deleter(f) {
 /** After saving a new food: log it, or hand it to the recipe being built. */
 function finish(food, onPick) {
   if (onPick) return onPick({ name: food.name, detail: food.serving, ...L.scale(food, 1) });
-  closeAll(); logFood(food, 1, 'serving');
+  const code = linkCode;
+  closeAll(); linkCode = code; logFood(food, 1, 'serving');
 }
 
 function customSheet(f, { barcode = '', name = '', onPick } = {}) {
@@ -373,7 +389,7 @@ function customSheet(f, { barcode = '', name = '', onPick } = {}) {
       if (!v.name.trim()) return showErr(sheet, 'Give it a name.');
       if (!m.kcal) return showErr(sheet, 'Enter the calories or the macros.');
       const data = { name: v.name.trim(), serving: v.serving.trim() || '1 serving', grams: L.num(v.grams) > 0 ? L.num(v.grams) : null, ...m };
-      if (f) { Object.assign(f, data); if (!f.grams && f.lastUnit === 'g') { f.lastUnit = 'serving'; f.lastQty = 1; } closeAll(); commit(); return toast('Saved. Past log entries keep their numbers.'); }
+      if (f) { Object.assign(f, data); if (!f.grams && f.lastUnit !== 'serving') { f.lastUnit = 'serving'; f.lastQty = 1; } closeAll(); commit(); return toast('Saved. Past log entries keep their numbers.'); }
       finish(keep({ ...data, id: 'new', barcode, source: 'Entered by you' }), onPick);
       persist();
     },
@@ -390,7 +406,7 @@ function quickSheet(onPick) {
       if (!m.kcal) return showErr(sheet, 'Enter the calories or the macros.');
       if (onPick) return onPick({ name, detail: 'Quick add', ...m });
       const e = { id: uid(), date: view, name, detail: 'Quick add', ...m, qty: 1, unit: 'serving', foodId: null, t: Date.now() };
-      S.entries.push(e); closeAll(); commit();
+      S.entries.push(e); fresh.add(e.id); closeAll(); commit();
       toast(`Added ${name}`, () => { S.entries = S.entries.filter((x) => x !== e); commit(); });
     },
   });
@@ -437,7 +453,7 @@ function recipeSheet(f) {
     title: f ? 'Edit recipe' : 'New recipe', del: f && deleter(f), leave: grab,
     draw: () => html`<form class="stack" data-f="recipe" novalidate><label class="f">Name<input name="name" value="${d.name}" autocomplete="off"></label>
       <label class="f">Servings it makes<input name="servings" data-i="servings" inputmode="decimal" value="${n2(d.servings)}" autocomplete="off"></label>
-      ${d.items.length > 0 && html`<ul class="list">${d.items.map((x, i) => html`<li><span class="item">${mark(x.kcal)}<span class="t"><span>${x.name}</span><span class="soft">${x.detail}</span></span><span class="num">${n0(x.kcal)}</span></span><button type="button" class="one" data-a="delitem" data-v="${i}" aria-label="Remove ${x.name}">${I.x}</button></li>`)}</ul>`}
+      ${d.items.length > 0 && html`<ul class="list">${d.items.map((x, i) => html`<li><span class="item">${mark(x.kcal, x.name)}<span class="t"><span>${x.name}</span><span class="soft">${x.detail}</span></span><span class="num">${n0(x.kcal)}</span></span><button type="button" class="one" data-a="delitem" data-v="${i}" aria-label="Remove ${x.name}">${I.x}</button></li>`)}</ul>`}
       <button type="button" class="btn alt" data-a="ingredient">Add ingredient</button>${f && deleteBtn}
       <div class="foot"><div id="recsum">${sum()}</div><p class="err" role="alert" hidden></p><button class="btn">${f ? 'Save' : 'Save and log a serving'}</button></div></form>`,
     servings(v) { d.servings = Math.max(0.25, L.num(v, 1)); paint($('#recsum', sheet), sum()); },
@@ -465,7 +481,7 @@ function scanSheet(onPick) {
     title: 'Scan barcode',
     leave() { gone = true; stop?.(); stop = null; },
     draw: () => html`${cam && html`<div class="cam"><video muted playsinline></video></div>`}<p id="scanmsg" role="status">${status}</p>
-      <form class="row" data-f="barcode" style="align-items:end" novalidate><label class="f grow">Or type the number<input name="code" inputmode="numeric" autocomplete="off"></label><button class="btn" style="width:auto">Look up</button></form>`,
+      <form class="row" data-f="barcode" style="align-items:end" novalidate><label class="f grow">Or type the number<input name="code" inputmode="numeric" autocomplete="off"></label><button class="btn" style="width:auto">Look up</button></form><button class="btn alt" data-a="close">Search by name instead</button>`,
     async ready() {
       gone = false;
       if (!cam) return;
@@ -480,9 +496,10 @@ function scanSheet(onPick) {
       }
     },
     async lookup(code) {
-      const mine = S.foods.find((f) => L.sameBarcode(f.barcode, code));
+      const mine = S.foods.find((f) => L.sameBarcode(f.barcode, code) || L.sameBarcode(f.storeCode, code));
       const open = (f) => { stack.pop(); me.leave(); foodSheet(f, { onPick }); };
       if (mine) return open(mine);
+      if (L.isStoreCode(code)) { stack.pop(); me.leave(); top().storeLabel(code); drawSheet(); return $('[name=q]', sheet).focus(); }
       say(`Looking up ${code}…`);
       try {
         const f = await lookupBarcode(code, S.usdaKey);
@@ -577,7 +594,7 @@ const A = {
   entry: (d) => openEntry(S.entries.find((e) => e.id === d.id)),
   copy: () => {
     const made = dayEntries(L.addDays(view, -1)).map((e) => ({ ...e, id: uid(), date: view, t: Date.now() }));
-    S.entries.push(...made); commit();
+    S.entries.push(...made); made.forEach((e) => fresh.add(e.id)); commit();
     toast(`Copied ${made.length} item${made.length === 1 ? '' : 's'}`, () => { S.entries = S.entries.filter((e) => !made.includes(e)); commit(); });
   },
   scan: () => scanSheet(top()?.onPick), quick: () => quickSheet(top()?.onPick),
@@ -641,4 +658,6 @@ document.addEventListener('visibilitychange', async () => {
 try { S = await Store.load(); render(); } catch {
   paint($('#view'), html`<div class="stack" style="padding-top:2rem"><h1>Can’t open your log</h1><p>This browser is blocking storage. Turn off private browsing, then open the app again.</p></div>`);
 }
+// When an update has finished downloading, switch to it unless something is being entered.
+if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!sheet.open && S?.profile) Store.settled().then(() => location.reload()); }, { once: true });
 if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});

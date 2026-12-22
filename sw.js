@@ -1,6 +1,6 @@
 // Keeps the app working offline. Bump VERSION whenever any file changes.
-const VERSION = 'v1';
-const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/logic.js', 'js/foods.js', 'js/store.js', 'js/sources.js', 'js/scanner.js',
+const VERSION = 'v2';
+const FILES = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/logic.js', 'js/foods.js', 'js/store.js', 'js/sources.js', 'js/scanner.js', 'js/fun.js',
   'vendor/zxing-reader.js', 'vendor/zxing_reader.wasm', 'vendor/barlow-condensed-latin-600-normal.woff2', 'vendor/barlow-condensed-latin-700-normal.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => {

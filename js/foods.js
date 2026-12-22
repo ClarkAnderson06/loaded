@@ -16,6 +16,12 @@ Ground beef 90/10, cooked|4 oz|113|230|29|0|12
 Ground turkey, cooked|4 oz|113|230|31|0|11.7
 Steak, sirloin, cooked|6 oz|170|360|49|0|17
 Steak, ribeye, cooked|6 oz|170|460|42|0|32
+Steak, ribeye, raw weight|8 oz|227|622|42.5|0|49.5
+Steak, sirloin, raw weight|8 oz|227|456|46|0|28.8
+Steak, New York strip, cooked|6 oz|170|400|46|0|23
+Steak, filet mignon, cooked|6 oz|170|380|46|0|21
+Ground beef 80/20, raw weight|4 oz|113|287|19.4|0|22.6
+Chicken breast, raw weight|4 oz|113|136|25.4|0|2.9
 Pork chop, cooked|1 chop|140|300|37|0|16
 Pulled pork, no sauce|1 cup|140|330|37|0|20
 Ham, sliced|3 slices|84|100|14|3|3.5
