@@ -3,6 +3,7 @@ import { BUILTIN, PARTS, SIZES } from './foods.js';
 import * as Store from './store.js';
 import { searchOnline, lookupBarcode } from './sources.js';
 import { startScan } from './scanner.js';
+const VERSION = 'v3'; // keep in step with sw.js
 import { face, stage, countTo, celebrate } from './fun.js';
 
 // ---------- templating: every value is escaped unless it came from html`` ----------
@@ -530,7 +531,7 @@ function settingsSheet() {
       <h2>Food search</h2><label class="f">USDA key<input name="usdaKey" value="${S.usdaKey}" placeholder="Optional" autocomplete="off" autocapitalize="off" spellcheck="false"></label><p class="soft">Without one, USDA allows about 10 searches an hour. Free from <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener noreferrer">fdc.nal.usda.gov</a>.</p>
       <p class="err" role="alert" hidden></p><button class="btn">Save settings</button></form>
       <h2>Backup</h2><p class="soft">${S.lastBackup ? `Last saved ${niceDate(S.lastBackup)}.` : 'No backup yet.'} Everything is stored on this phone only.</p>
-      <div class="grid2"><button class="btn alt" data-a="backup">Save a backup</button><button class="btn alt" data-a="restore">Restore</button></div>`,
+      <div class="grid2"><button class="btn alt" data-a="backup">Save a backup</button><button class="btn alt" data-a="restore">Restore</button></div><p class="soft">Loaded ${VERSION}</p>`,
     submit(v) {
       const age = L.num(v.age), protein = L.num(v.p);
       let kcal = L.num(v.kcal);
@@ -658,6 +659,22 @@ document.addEventListener('visibilitychange', async () => {
 try { S = await Store.load(); render(); } catch {
   paint($('#view'), html`<div class="stack" style="padding-top:2rem"><h1>Can’t open your log</h1><p>This browser is blocking storage. Turn off private browsing, then open the app again.</p></div>`);
 }
-// When an update has finished downloading, switch to it unless something is being entered.
-if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!sheet.open && S?.profile) Store.settled().then(() => location.reload()); }, { once: true });
-if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Updates: look for one at launch and every time the app is reopened, then switch to it
+// at a moment when nothing is being typed.
+let updateReady = false;
+function applyUpdate() {
+  if (!updateReady || sheet.open || document.activeElement?.matches('input')) return;
+  updateReady = false;
+  Store.settled().then(() => location.reload());
+}
+if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) {
+  const sw = navigator.serviceWorker;
+  if (sw.controller) sw.addEventListener('controllerchange', () => { updateReady = true; applyUpdate(); });
+  sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return;
+      applyUpdate();
+      reg.update().catch(() => {});
+    });
+  }).catch(() => {});
+}
